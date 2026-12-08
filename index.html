@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concerten</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#15161a">
+<style>
+:root{--bg:#15161a;--panel:#20222a;--ink:#f1efe9;--muted:#9a9ca6;--accent:#e0566b;--ok:#6fcf97;--line:#34363f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,sans-serif;padding-bottom:40px}
+header{padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+header h1{margin:0;font-size:1.3rem}header small{color:var(--muted)}
+.kaart{background:var(--panel);margin:10px 12px;padding:12px 14px;border-radius:10px;border-left:4px solid var(--accent)}
+.kaart.fest{border-left-color:var(--ok)}.kaart.vandaag{outline:2px solid var(--accent)}
+.kaart h2{margin:0 0 2px;font-size:1.1rem}.datum{color:var(--muted);font-size:.9rem}
+.soort{display:inline-block;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:1px 6px;border-radius:4px;margin-right:6px;background:var(--accent);color:#fff;vertical-align:middle}
+.fest .soort{background:var(--ok);color:#111}
+.pcnotitie{color:var(--muted);white-space:pre-wrap;font-size:.92rem;margin:4px 0}
+details{border-top:1px solid var(--line);padding:2px 0}
+summary{padding:10px 0;font-weight:600;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary small{color:var(--muted);font-weight:400}
+details[data-gevuld="1"] summary::after{content:" ●";color:var(--ok)}
+textarea{width:100%;min-height:80px;background:#111216;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}
+.rij{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+button,.knop{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:11px 14px;font:inherit;font-weight:600}
+button.stil,.knop.stil{background:var(--line);color:var(--ink)}
+.fotos{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.fotos div{position:relative}.fotos img{height:84px;border-radius:6px;display:block}
+.fotos b{position:absolute;top:2px;right:2px;background:#000a;border-radius:50%;width:24px;height:24px;text-align:center;line-height:24px}
+.leeg{color:var(--muted);text-align:center;margin:40px 16px}
+.balk{display:flex;gap:8px;align-items:center;margin-top:8px}
+.balk span{color:var(--muted);font-size:.85rem;flex:1}.balk button{padding:9px 12px;white-space:nowrap}
+.klaar{color:var(--ok);font-size:.85rem}
+</style></head><body>
+<header><h1>Concerten</h1><small id="bijgewerkt"></small><div class="balk"><label class="knop stil">Laad gegevens<input type="file" id="laad" hidden></label><button id="bewaar">Bewaar voor de pc</button></div><div class="balk"><span id="status"></span></div></header>
+<div id="lijst"></div>
+<script>
+const EMB = {"versie": 1, "gemaakt": "", "gemaakt_iso": "", "dagen": 14, "items": []};
+let DATA = EMB;
+try { const o = JSON.parse(localStorage.getItem("bc_gsm:data") || "null"); if (o && o.items && o.gemaakt_iso > EMB.gemaakt_iso) DATA = o; } catch (e) {}
+const P = "bc_gsm:";
+const $ = s => document.querySelector(s);
+const esc = t => String(t == null ? "" : t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// Een notitie hoort bij "concert|band"; "concert|*" is de algemene notitie van het hele concert.
+const sl = (it, naam) => it.sleutel + "|" + naam;
+function notitie(k) { return localStorage.getItem(P + "n:" + k) || ""; }
+function zetNotitie(k, t) { if (t) localStorage.setItem(P + "n:" + k, t); else localStorage.removeItem(P + "n:" + k); }
+let db = null;
+function opendb() {
+  return new Promise(res => {
+    try {
+      const r = indexedDB.open("bc_gsm", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("fotos", { keyPath: "id", autoIncrement: true });
+      r.onsuccess = () => { db = r.result; res(true); };
+      r.onerror = () => res(false);
+    } catch (e) { res(false); }
+  });
+}
+function fotosVan(k) {
+  return new Promise(res => {
+    if (!db) return res([]);
+    const uit = [], t = db.transaction("fotos").objectStore("fotos").openCursor();
+    t.onsuccess = () => { const c = t.result; if (c) { if (c.value.sleutel === k) uit.push(c.value); c.continue(); } else res(uit); };
+    t.onerror = () => res([]);
+  });
+}
+function bewaarFoto(k, data) { return new Promise(res => { const t = db.transaction("fotos", "readwrite").objectStore("fotos").add({ sleutel: k, data, tijd: Date.now() }); t.onsuccess = () => res(); t.onerror = () => res(); }); }
+function wisFoto(id) { return new Promise(res => { const t = db.transaction("fotos", "readwrite").objectStore("fotos").delete(id); t.onsuccess = () => res(); t.onerror = () => res(); }); }
+function verklein(bestand) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(bestand), im = new Image();
+    im.onload = () => {
+      const f = Math.min(1, 1800 / Math.max(im.width, im.height)), c = document.createElement("canvas");
+      c.width = Math.round(im.width * f); c.height = Math.round(im.height * f);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.82));
+    };
+    im.onerror = () => rej(new Error("foto niet leesbaar")); im.src = url;
+  });
+}
+function datumLang(iso) { return new Date(iso + "T12:00:00").toLocaleDateString("nl-BE", { weekday: "long", day: "numeric", month: "long" }); }
+function blok(k, tekst, open) {
+  return `<details data-d="${esc(k)}" ${open ? "open" : ""}><summary>${tekst}</summary>
+    <textarea placeholder="Aantekeningen..." data-n="${esc(k)}">${esc(notitie(k))}</textarea>
+    <div class="rij"><label class="knop stil">Foto setlist<input type="file" accept="image/*" capture="environment" hidden data-f="${esc(k)}"></label>
+    <label class="knop stil">Kies foto<input type="file" accept="image/*" multiple hidden data-f="${esc(k)}"></label></div>
+    <div class="fotos" data-fo="${esc(k)}"></div></details>`;
+}
+function sleutels() {
+  const k = [];
+  for (const it of DATA.items) { it.bands.forEach(b => k.push(sl(it, b.naam))); k.push(sl(it, "*")); }
+  return k;
+}
+async function teken() {
+  const nf = DATA.items.filter(i => i.type === "festival").length;
+  $("#bijgewerkt").textContent = "Bijgewerkt op de pc: " + DATA.gemaakt + " · " + (DATA.items.length - nf) + " concert(en), " + nf + " festivaldag(en)";
+  const vandaag = new Date().toISOString().slice(0, 10);
+  if (!DATA.gemaakt_iso) { $("#bijgewerkt").textContent = "Nog geen gegevens"; $("#lijst").innerHTML = '<div class="leeg">Tik op "Laad gegevens" en kies het bestand gsm_data.json uit je Google Drive-map.</div>'; status(); return; }
+  if (!DATA.items.length) { $("#lijst").innerHTML = '<div class="leeg">Geen concerten of festivals de komende ' + DATA.dagen + ' dagen.</div>'; status(); return; }
+  let h = "";
+  for (const it of DATA.items) {
+    h += `<div class="kaart ${it.type === "festival" ? "fest" : ""} ${it.datum === vandaag ? "vandaag" : ""}">
+      <div class="datum"><span class="soort">${it.type === "festival" ? "festival" : "concert"}</span>${esc(datumLang(it.datum))}${it.datum === vandaag ? " · vandaag" : ""}</div>
+      <h2>${esc(it.titel)}</h2><div class="datum">${esc([it.zaal, it.stad].filter(Boolean).join(", "))}</div>
+      ${it.notitie ? `<div class="pcnotitie">${esc(it.notitie)}</div>` : ""}
+      ${it.bands.map(b => blok(sl(it, b.naam), esc(b.naam) + (b.info ? ` <small>${esc(b.info)}</small>` : ""), false)).join("") || '<div class="datum">Nog geen bands ingevuld</div>'}
+      ${blok(sl(it, "*"), "<small>Algemeen (hele concert)</small>", false)}</div>`;
+  }
+  $("#lijst").innerHTML = h;
+  for (const k of sleutels()) await tekenFotos(k);
+  status();
+}
+async function markeer(k) {
+  const d = document.querySelector(`[data-d="${CSS.escape(k)}"]`); if (!d) return;
+  d.dataset.gevuld = (notitie(k) || (await fotosVan(k)).length) ? "1" : "0";
+}
+async function tekenFotos(k) {
+  const el = document.querySelector(`[data-fo="${CSS.escape(k)}"]`); if (!el) return;
+  const f = await fotosVan(k);
+  el.innerHTML = f.map(x => `<div><img src="${x.data}"><b data-w="${x.id}" data-s="${esc(k)}">×</b></div>`).join("");
+  await markeer(k);
+}
+async function status() {
+  let n = 0, fo = 0;
+  for (const k of sleutels()) { if (notitie(k)) n++; fo += (await fotosVan(k)).length; }
+  $("#status").textContent = n + " aantekeningen · " + fo + " foto's";
+}
+document.addEventListener("input", e => { const k = e.target.dataset && e.target.dataset.n; if (k) { zetNotitie(k, e.target.value); markeer(k); status(); } });
+document.addEventListener("change", async e => {
+  const k = e.target.dataset && e.target.dataset.f; if (!k || !db) return;
+  for (const b of e.target.files) { try { await bewaarFoto(k, await verklein(b)); } catch (x) { alert("Foto mislukt: " + x.message); } }
+  e.target.value = ""; await tekenFotos(k); status();
+});
+document.addEventListener("click", async e => {
+  const w = e.target.dataset && e.target.dataset.w;
+  if (w && confirm("Deze foto verwijderen?")) { await wisFoto(+w); await tekenFotos(e.target.dataset.s); status(); }
+});
+$("#bewaar").onclick = async () => {
+  const uit = [];
+  for (const it of DATA.items) {
+    const bands = [];
+    for (const b of it.bands) {
+      const k = sl(it, b.naam), n = notitie(k), f = (await fotosVan(k)).map(x => x.data);
+      if (n || f.length) bands.push({ naam: b.naam, notitie: n, fotos: f });
+    }
+    const ka = sl(it, "*"), an = notitie(ka), af = (await fotosVan(ka)).map(x => x.data);
+    if (bands.length || an || af.length) uit.push({ sleutel: it.sleutel, agenda_id: it.agenda_id || null, festival_id: it.festival_id || null, datum: it.datum, titel: it.titel, bands, algemeen: { notitie: an, fotos: af } });
+  }
+  if (!uit.length) { alert("Er is nog niets om te bewaren."); return; }
+  const nu = new Date(), p = x => String(x).padStart(2, "0");
+  const naam = "gsm_notities_" + nu.getFullYear() + p(nu.getMonth() + 1) + p(nu.getDate()) + "_" + p(nu.getHours()) + p(nu.getMinutes()) + ".json";
+  const blob = new Blob([JSON.stringify({ versie: 2, bewaard_op: nu.toISOString(), items: uit })], { type: "application/json" });
+  try {      // eerst proberen via het deelmenu (daar kies je rechtstreeks Google Drive), anders gewoon downloaden
+    const bestand = new File([blob], naam.replace(/\.json$/, ".txt"), { type: "text/plain" });      // Android deelt .json niet; .txt wel
+    if (navigator.canShare && navigator.canShare({ files: [bestand] })) { await navigator.share({ files: [bestand], title: naam }); $("#status").innerHTML = '<span class="klaar">Gedeeld: ' + esc(bestand.name) + '</span>'; return; }
+  } catch (x) { if (x && x.name === "AbortError") return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = naam; document.body.appendChild(a); a.click(); a.remove();
+  $("#status").innerHTML = '<span class="klaar">Bewaard als ' + esc(naam) + '</span>';
+};
+$("#laad").onchange = async e => {
+  const b = e.target.files[0]; if (!b) return;
+  try {
+    const o = JSON.parse(await b.text());
+    if (!o || !Array.isArray(o.items) || !o.gemaakt_iso) throw new Error("geen gegevensbestand");
+    localStorage.setItem("bc_gsm:data", JSON.stringify(o)); DATA = o; await teken();
+  } catch (x) { alert("Laden mislukt. Kies het bestand gsm_data.json (niet gsm.html)."); }
+  e.target.value = "";
+};
+opendb().then(teken);
+if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script></body></html>

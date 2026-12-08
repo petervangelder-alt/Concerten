@@ -1,0 +1,12 @@
+Gsm-app (door de Bandcentrale gemaakt)
+
+Deze map bevat de pagina als app: index.html, manifest.webmanifest, sw.js en twee iconen.
+De pagina bevat GEEN persoonlijke gegevens; die komen via 'Laad gegevens' uit gsm_data.json (je Drive-map).
+
+Online zetten (eenmalig, gratis): GitHub -> nieuwe repository (public) -> 'uploading an existing file' ->
+sleep alle bestanden uit deze map erin -> Settings -> Pages -> Branch: main, map: / (root) -> Save.
+Het adres wordt https://<jouw-naam>.github.io/<repository>/ . Open dat in Chrome op de gsm,
+menu (drie puntjes) -> 'Toevoegen aan startscherm' of 'App installeren'.
+
+Verandert de pagina zelf (nieuwe Bandcentrale-versie)? Upload dan opnieuw deze bestanden naar dezelfde repository.
+Nieuwe concerten hoeven dat NIET: die komen via gsm_data.json.
